@@ -1,0 +1,41 @@
+name: montage
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/montage.yml']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ffmpeg and Arabic font
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-noto-core
+      - name: Build montage
+        run: |
+          set -e
+          F=$(fc-list :lang=ar file | grep -i naskh | head -1 | cut -d: -f1)
+          [ -z "$F" ] && F=$(fc-list :lang=ar file | head -1 | cut -d: -f1)
+          echo "font: $F"
+          mk() {
+            printf '%b' "$4" > t$1.txt
+            ffmpeg -y -loglevel error -f lavfi -i "gradients=s=1080x1920:d=7:r=30:c0=$2:c1=$3:x0=0:y0=0:x1=1080:y1=1920:speed=0.04" \
+              -vf "drawtext=fontfile=$F:textfile=t$1.txt:text_shaping=1:fontsize=96:fontcolor=white:line_spacing=30:x=(w-text_w)/2:y=(h-text_h)/2:alpha='min(1,t/1)':box=1:boxcolor=black@0.35:boxborderw=36,format=yuv420p" \
+              -c:v libx264 -t 7 c$1.mp4
+          }
+          mk 1 0x0f2027 0x2c5364 'مونتاج تلقائي'
+          mk 2 0x42275a 0x734b6d 'بواسطة جيت هاب'
+          mk 3 0x134e5e 0x71b280 'بدون أي برنامج\nعلى الجهاز'
+          mk 4 0x3a1c71 0xd76d77 'نبض المعرفة'
+          ffmpeg -y -loglevel error -i c1.mp4 -i c2.mp4 -i c3.mp4 -i c4.mp4 \
+            -f lavfi -i "sine=frequency=220:duration=25" \
+            -filter_complex "[0][1]xfade=transition=slideleft:duration=1:offset=6[a];[a][2]xfade=transition=circleopen:duration=1:offset=12[b];[b][3]xfade=transition=fade:duration=1:offset=18,scale=720:1280,format=yuv420p[v];[4]volume=0.05,afade=t=out:st=23:d=2[au]" \
+            -map "[v]" -map "[au]" -c:v libx264 -crf 28 -preset veryfast -c:a aac -b:a 64k -shortest montage.mp4
+          ls -la montage.mp4
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v${{ github.run_number }}" montage.mp4 --title "Montage ${{ github.run_number }}" --notes "Built by GitHub Actions with ffmpeg"
